@@ -54,3 +54,4 @@ A large tracker can take 10–30 seconds to process.
 - **Command line (unchanged):**
   `python generate_email.py --input tracker.xlsx --sheet "2026 - Demand Tracker" --from 2026-12-01 --to 2026-12-10 --greeting Vaikunth --out email.html`
   (needs `pip install pandas openpyxl`).
+
