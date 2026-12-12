@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fulfilment email generator</title>
+<style>
+  :root{--bg:#f4f6f9;--card:#fff;--ink:#1a1a1a;--mute:#5f6b7a;--line:#d9dee5;--navy:#1f3a5f;--navy-ink:#fff;--ok:#1d7a46;--err:#b3261e;--errbg:#fdecea;--okbg:#e8f5ee;--accent:#e8eef6}
+  @media (prefers-color-scheme:dark){:root{--bg:#14181d;--card:#1d232b;--ink:#e8ecf1;--mute:#9aa6b4;--line:#323b46;--navy:#5b8bd0;--navy-ink:#0d1520;--ok:#5cc58a;--err:#ff8a80;--errbg:#3a1f1d;--okbg:#17301f;--accent:#26303c}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Calibri,Arial,sans-serif}
+  main{max-width:960px;margin:0 auto;padding:24px 16px 48px}
+  h1{font-size:22px;margin:0 0 4px}
+  .sub{color:var(--mute);margin:0 0 20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px}
+  label{display:block;font-weight:600;font-size:13px;margin:0 0 4px}
+  input[type=text],input[type=date],select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+  .drop{border:2px dashed var(--line);border-radius:10px;padding:26px 14px;text-align:center;cursor:pointer;background:var(--accent);transition:border-color .15s}
+  .drop.over,.drop:focus{border-color:var(--navy);outline:none}
+  .drop b{display:block;font-size:16px}
+  .drop span{color:var(--mute);font-size:13px}
+  .mode{display:flex;gap:18px;margin:14px 0 12px;flex-wrap:wrap}
+  .mode label{font-weight:400;font-size:15px;display:flex;gap:6px;align-items:center;margin:0}
+  .row{margin-top:14px}
+  button{font:inherit;font-weight:600;border:0;border-radius:6px;padding:10px 18px;cursor:pointer;background:var(--navy);color:var(--navy-ink)}
+  button.sec{background:var(--accent);color:var(--ink);border:1px solid var(--line)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .msg{padding:10px 12px;border-radius:6px;margin-top:12px;font-size:14px;white-space:pre-wrap}
+  .msg.err{background:var(--errbg);color:var(--err)}
+  .msg.ok{background:var(--okbg);color:var(--ok)}
+  .msg.info{background:var(--accent);color:var(--mute)}
+  iframe{width:100%;border:1px solid var(--line);border-radius:6px;background:#fff;min-height:300px}
+  .hidden{display:none}
+  .priv{font-size:13px;color:var(--mute)}
+  .hint{font-size:12px;color:var(--mute);margin-top:3px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Fulfilment email generator</h1>
+  <p class="sub">Upload the demand tracker, pick the period, get the email. Everything runs in your browser; the file is never uploaded anywhere.</p>
+
+  <section class="card">
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose tracker file">
+      <b id="dropTitle">Drop the tracker (.xlsx) here, or click to choose</b>
+      <span id="dropSub">Same workbook you use today, with the “2026 - Demand Tracker” sheet</span>
+      <input type="file" id="file" accept=".xlsx,.xlsm" class="hidden">
+    </div>
+
+    <div class="mode" role="radiogroup" aria-label="Period type">
+      <label><input type="radio" name="mode" value="month" checked> Whole month</label>
+      <label><input type="radio" name="mode" value="range"> Date range</label>
+    </div>
+
+    <div class="grid">
+      <div id="monthBox"><label for="month">Month</label>
+        <select id="month"></select>
+        <div class="hint">Uses the tracker’s “Action Month” column</div></div>
+      <div id="fromBox" class="hidden"><label for="from">From</label><input type="date" id="from"></div>
+      <div id="toBox" class="hidden"><label for="to">To (inclusive)</label><input type="date" id="to">
+        <div class="hint">Uses the “Action date” column</div></div>
+      <div><label for="sheet">Sheet name</label><input type="text" id="sheet" value="2026 - Demand Tracker"></div>
+      <div><label for="greeting">Greeting: “Hi …”</label><input type="text" id="greeting" placeholder="all"></div>
+    </div>
+
+    <div class="row actions">
+      <button id="go" disabled>Generate report</button>
+      <span id="engine" class="priv">Loading Python engine (first visit only, about 10–20 MB)…</span>
+    </div>
+    <div id="status" class="msg info hidden"></div>
+  </section>
+
+  <section class="card hidden" id="result">
+    <div class="actions" style="margin-bottom:12px">
+      <button id="dl">Download HTML</button>
+      <button id="copy" class="sec">Copy for Outlook</button>
+      <button id="tab" class="sec">Open in new tab</button>
+    </div>
+    <div id="notes"></div>
+    <iframe id="preview" sandbox="allow-same-origin" title="Report preview"></iframe>
+    <p class="priv" style="margin-bottom:0">“Copy for Outlook” copies the formatted email. Paste it into a new Outlook message (Ctrl+V).</p>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  let py = null, runner = null, fileBytes = null, fileName = '', lastHtml = '', lastName = 'fulfilment_email.html';
+
+  // ---- form setup
+  MONTHS.forEach((m, i) => { const o = document.createElement('option'); o.value = o.textContent = m; $('month').appendChild(o); });
+  $('month').value = MONTHS[new Date().getMonth()];
+  try {                                   // remember per-browser conveniences only
+    $('sheet').value = localStorage.getItem('fe.sheet') || $('sheet').value;
+    $('greeting').value = localStorage.getItem('fe.greeting') || '';
+  } catch (e) {}
+
+  function setMode() {
+    const range = document.querySelector('input[name=mode]:checked').value === 'range';
+    $('monthBox').classList.toggle('hidden', range);
+    $('fromBox').classList.toggle('hidden', !range);
+    $('toBox').classList.toggle('hidden', !range);
+  }
+  document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', setMode));
+
+  function status(text, kind) {
+    const el = $('status');
+    el.textContent = text; el.className = 'msg ' + (kind || 'info') + (text ? '' : ' hidden');
+  }
+  function refreshButton() { $('go').disabled = !(py && runner && fileBytes); }
+
+  // ---- file picking
+  function takeFile(f) {
+    if (!f) return;
+    if (!/\.(xlsx|xlsm)$/i.test(f.name)) { status('Please choose an .xlsx workbook (old .xls files are not supported).', 'err'); return; }
+    const rd = new FileReader();
+    rd.onload = () => {
+      fileBytes = new Uint8Array(rd.result); fileName = f.name;
+      $('dropTitle').textContent = f.name;
+      $('dropSub').textContent = (f.size / 1048576).toFixed(1) + ' MB. Click to choose a different file.';
+      status('', ''); refreshButton();
+    };
+    rd.onerror = () => status('Could not read that file.', 'err');
+    rd.readAsArrayBuffer(f);
+  }
+  const drop = $('drop');
+  drop.addEventListener('click', () => $('file').click());
+  drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+  $('file').addEventListener('change', e => takeFile(e.target.files[0]));
+  ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => takeFile(e.dataTransfer.files[0]));
+
+  // ---- Python engine
+  async function boot() {
+    try {
+      py = await loadPyodide();
+      await py.loadPackage(['pandas', 'openpyxl']);
+      const src = await (await fetch('generate_email.py', { cache: 'no-cache' })).text();
+      py.FS.writeFile('generate_email.py', src);
+      runner = py.pyimport('generate_email').run_json;
+      $('engine').textContent = 'Engine ready.';
+    } catch (e) {
+      $('engine').textContent = '';
+      status('Could not start the Python engine: ' + e.message +
+        '\nCheck your internet connection (it loads from cdn.jsdelivr.net) and that generate_email.py sits next to this page. ' +
+        'Opening index.html straight from disk will not work; use the GitHub Pages link or “python -m http.server”.', 'err');
+    }
+    refreshButton();
+  }
+  if (typeof loadPyodide === 'function') boot();
+  else { $('engine').textContent = ''; status('Could not load Pyodide from cdn.jsdelivr.net. Check your connection or any network filter.', 'err'); }
+
+  // ---- generate
+  $('go').addEventListener('click', async () => {
+    const range = document.querySelector('input[name=mode]:checked').value === 'range';
+    const from = $('from').value, to = $('to').value;
+    if (range && (!from || !to)) { status('Pick both a From and a To date.', 'err'); return; }
+    const sheet = $('sheet').value.trim(), greeting = $('greeting').value.trim();
+    if (!sheet) { status('Enter the sheet name.', 'err'); return; }
+    try { localStorage.setItem('fe.sheet', sheet); localStorage.setItem('fe.greeting', greeting); } catch (e) {}
+
+    $('go').disabled = true; $('result').classList.add('hidden');
+    status('Reading the workbook and building the report… this can take 10–30 seconds on a large tracker.', 'info');
+    await new Promise(r => setTimeout(r, 50));            // let the message paint first
+    try {
+      const out = JSON.parse(runner(fileBytes, sheet, range ? '' : $('month').value, range ? from : '', range ? to : '', greeting || 'all'));
+      if (!out.ok) { status(out.error, 'err'); return; }
+      lastHtml = out.html;
+      lastName = 'fulfilment_email_' + (range ? from + '_to_' + to : $('month').value + '_' + new Date().getFullYear()) + '.html';
+      $('notes').innerHTML = '';
+      out.notes.forEach(n => { const d = document.createElement('div'); d.className = 'msg ' + (n.startsWith('OK') ? 'ok' : 'info'); d.textContent = n; $('notes').appendChild(d); });
+      const fr = $('preview');
+      fr.onload = () => { try { fr.style.height = (fr.contentDocument.documentElement.scrollHeight + 20) + 'px'; } catch (e) {} };
+      fr.srcdoc = lastHtml;
+      $('result').classList.remove('hidden');
+      status('Done. Report generated from ' + fileName + '.', 'ok');
+      $('result').scrollIntoView({ behavior: 'smooth' });
+    } catch (e) {
+      status('Unexpected error: ' + e.message, 'err');
+    } finally { refreshButton(); }
+  });
+
+  // ---- outputs
+  $('dl').addEventListener('click', () => {
+    const url = URL.createObjectURL(new Blob([lastHtml], { type: 'text/html' }));
+    const a = document.createElement('a'); a.href = url; a.download = lastName; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  });
+  $('tab').addEventListener('click', () => {
+    const url = URL.createObjectURL(new Blob([lastHtml], { type: 'text/html' }));
+    window.open(url, '_blank'); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  });
+  $('copy').addEventListener('click', async () => {
+    const fr = $('preview');
+    try {
+      const plain = fr.contentDocument.body.innerText;
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([lastHtml], { type: 'text/html' }),
+        'text/plain': new Blob([plain], { type: 'text/plain' })
+      })]);
+      status('Copied. Paste into a new Outlook message.', 'ok');
+    } catch (e) {                                          // older browsers: select + copy
+      try {
+        const d = fr.contentDocument, sel = fr.contentWindow.getSelection(), r = d.createRange();
+        r.selectNodeContents(d.body); sel.removeAllRanges(); sel.addRange(r);
+        const ok = d.execCommand('copy');
+        status(ok ? 'Copied. Paste into a new Outlook message.' : 'Copy was blocked by the browser. Use Download HTML instead.', ok ? 'ok' : 'err');
+      } catch (e2) { status('Copy was blocked by the browser. Use Download HTML instead.', 'err'); }
+    }
+  });
+})();
+</script>
+</body>
+</html>
