@@ -47,11 +47,10 @@ A large tracker can take 10–30 seconds to process.
 - **Privacy.** Processing happens locally, but a GitHub Pages site is public on normal GitHub plans,
   even when the repo is private, so anyone with the link can open the tool (not your data).
   Do not commit tracker files; `.gitignore` blocks them.
-- **Internet needed.** Pyodide loads from `cdn.jsdelivr.net` (pinned to v0.26.4 in `index.html`).
+- **Internet needed.** Pyodide and pandas load from `cdn.jsdelivr.net` (pinned to v0.26.4 in `index.html`); the Excel reader `openpyxl` is installed from PyPI (`pypi.org`, `files.pythonhosted.org`). A strict company firewall that blocks these will stop the page starting.
 - **Changing the logic.** Edit `generate_email.py`, push, and the page picks it up on the next load.
 - **Internal movement section.** It shows "Not available yet" until the tracker has a
   `<Mon> FFMT Type - RMG` column for the chosen month (for example `Dec FFMT Type - RMG`).
 - **Command line (unchanged):**
   `python generate_email.py --input tracker.xlsx --sheet "2026 - Demand Tracker" --from 2026-12-01 --to 2026-12-10 --greeting Vaikunth --out email.html`
   (needs `pip install pandas openpyxl`).
-
