@@ -140,7 +140,10 @@
   async function boot() {
     try {
       py = await loadPyodide();
-      await py.loadPackage(['pandas', 'openpyxl']);
+      $('engine').textContent = 'Loading pandas…';
+      await py.loadPackage(['pandas', 'micropip']);
+      $('engine').textContent = 'Loading Excel reader…';
+      await py.pyimport('micropip').install('openpyxl');   // pure-Python wheel from PyPI
       const src = await (await fetch('generate_email.py', { cache: 'no-cache' })).text();
       py.FS.writeFile('generate_email.py', src);
       runner = py.pyimport('generate_email').run_json;
@@ -148,7 +151,7 @@
     } catch (e) {
       $('engine').textContent = '';
       status('Could not start the Python engine: ' + e.message +
-        '\nCheck your internet connection (it loads from cdn.jsdelivr.net) and that generate_email.py sits next to this page. ' +
+        '\nCheck your internet connection (it loads from cdn.jsdelivr.net and pypi.org) and that generate_email.py sits next to this page. ' +
         'Opening index.html straight from disk will not work; use the GitHub Pages link or “python -m http.server”.', 'err');
     }
     refreshButton();
