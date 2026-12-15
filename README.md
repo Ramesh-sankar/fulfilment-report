@@ -1,4 +1,4 @@
-# Fulfilment email generator
+# Fulfilment email generator 
 
 Upload the demand tracker (.xlsx) in the browser, choose a month or a date range, and get the
 Outlook-ready fulfilment email. The Python logic (`generate_email.py`) runs **inside the browser**
